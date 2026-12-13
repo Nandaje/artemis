@@ -1,4 +1,4 @@
-import QtQuick 2.9
+import QtQuick 2.15
 import QtQuick.Controls 2.2
 import QtQuick.Layouts 1.3
 import QtQuick.Window 2.2
@@ -20,17 +20,35 @@ ApplicationWindow {
 
     id: window
     width: 1280
-    height: 600
+    height: 740
+    minimumWidth: 580
+    minimumHeight: 420
+    color: "#101113"
+
+    readonly property bool isDesktopShell: initialView === "qrc:/gui/PcView.qml"
+    readonly property var page: stackView.currentItem
+    readonly property bool inHosts: !!page && qmltypeof(page, "PcView") && !page.libraryPicker
+    readonly property bool inLibrary: !!page && (qmltypeof(page, "AppView") ||
+                                              (qmltypeof(page, "PcView") && page.libraryPicker))
+    readonly property bool inSettings: !!page && qmltypeof(page, "SettingsView")
+
+    Material.theme: Material.Dark
+    Material.accent: "#398df0"
+    Material.background: "#191b1e"
+    Material.foreground: "#f0f2f5"
+
+    function showLibrary() {
+        var library = stackView.find(function(item) { return qmltypeof(item, "AppView") })
+        if (library) {
+            stackView.pop(library)
+        } else if (!inLibrary) {
+            stackView.pop(null, StackView.Immediate)
+            stackView.push("qrc:/gui/PcView.qml", { libraryPicker: true })
+        }
+    }
 
     // This function runs prior to creation of the initial StackView item
     function doEarlyInit() {
-        // Override the background color to Material 2 colors for Qt 6.5+
-        // in order to improve contrast between GFE's placeholder box art
-        // and the background of the app grid.
-        if (SystemProperties.usesMaterial3Theme) {
-            Material.background = "#303030"
-        }
-
         SdlGamepadKeyNavigation.enable()
     }
 
@@ -101,6 +119,7 @@ ApplicationWindow {
     StackView {
         id: stackView
         anchors.fill: parent
+        anchors.leftMargin: rail.visible ? rail.width : 0
         focus: true
 
         Component.onCompleted: {
@@ -213,6 +232,7 @@ ApplicationWindow {
     //
     // Based on https://stackoverflow.com/questions/13923794/how-to-do-a-is-a-typeof-or-instanceof-in-qml
     function qmltypeof(obj, className) { // QtObject, string -> bool
+        if (!obj) return false
         // className plus "(" is the class instance without modification
         // className plus "_QML" is the class instance with user-defined properties
         var str = obj.toString();
@@ -235,215 +255,213 @@ ApplicationWindow {
         }
     }
 
-    header: ToolBar {
-        id: toolBar
-        height: 60
-        anchors.topMargin: 5
-        anchors.bottomMargin: 5
+    Rectangle {
+        id: rail
+        visible: isDesktopShell
+        width: 60
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        color: "#17181a"
 
-        Label {
-            id: titleLabel
-            visible: toolBar.width > 700
-            anchors.fill: parent
-            text: stackView.currentItem.objectName
-            font.pointSize: 20
-            elide: Label.ElideRight
-            horizontalAlignment: Qt.AlignHCenter
-            verticalAlignment: Qt.AlignVCenter
+        Rectangle {
+            anchors.right: parent.right
+            width: 1
+            height: parent.height
+            color: "#2d3035"
+        }
+
+        Column {
+            anchors.top: parent.top
+            anchors.topMargin: 26
+            anchors.horizontalCenter: parent.horizontalCenter
+            spacing: 14
+
+            AndromedaButton {
+                width: 38
+                icon.source: "qrc:/res/host-monitor.svg"
+                selected: inHosts
+                Accessible.name: qsTr("Hosts")
+                ToolTip.text: Accessible.name
+                onClicked: stackView.pop(null)
+            }
+
+            AndromedaButton {
+                width: 38
+                icon.source: "qrc:/res/library-grid.svg"
+                selected: inLibrary
+                Accessible.name: qsTr("Library")
+                ToolTip.text: Accessible.name
+                onClicked: showLibrary()
+            }
+
+            AndromedaButton {
+                id: settingsButton
+                width: 38
+                icon.source: "qrc:/res/settings.svg"
+                selected: inSettings
+                Accessible.name: qsTr("Settings")
+                ToolTip.text: Accessible.name
+                onClicked: navigateTo("qrc:/gui/SettingsView.qml", "SettingsView")
+            }
+        }
+
+        AndromedaButton {
+            id: helpButton
+            visible: SystemProperties.hasBrowser
+            width: 38
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 12
+            anchors.horizontalCenter: parent.horizontalCenter
+            icon.source: "qrc:/res/question_mark.svg"
+            Accessible.name: qsTr("Help")
+            ToolTip.text: Accessible.name
+            onClicked: Qt.openUrlExternally("https://github.com/wjbeckett/artemis/wiki/Setup-Guide")
+        }
+    }
+
+    Shortcut {
+        sequence: StandardKey.New
+        enabled: inHosts || (inLibrary && qmltypeof(page, "PcView"))
+        onActivated: addPcDialog.open()
+    }
+
+    Shortcut {
+        sequence: StandardKey.Preferences
+        onActivated: settingsButton.clicked()
+    }
+
+    Shortcut {
+        sequence: StandardKey.HelpContents
+        enabled: SystemProperties.hasBrowser
+        onActivated: helpButton.clicked()
+    }
+
+    header: Rectangle {
+        height: 55
+        color: "#17181a"
+
+        Rectangle {
+            anchors.bottom: parent.bottom
+            width: parent.width
+            height: 1
+            color: "#2d3035"
+        }
+
+        Image {
+            visible: isDesktopShell
+            anchors.left: parent.left
+            anchors.leftMargin: 14
+            anchors.verticalCenter: parent.verticalCenter
+            width: 30
+            height: 30
+            sourceSize.width: 60
+            sourceSize.height: 60
+            source: "qrc:/res/andromeda-mark.svg"
         }
 
         RowLayout {
-            spacing: 10
-            anchors.leftMargin: 10
-            anchors.rightMargin: 10
             anchors.fill: parent
+            anchors.leftMargin: isDesktopShell ? 86 : 22
+            anchors.rightMargin: 26
+            spacing: 12
 
-            NavigableToolButton {
-                // Only make the button visible if the user has navigated somewhere.
-                visible: stackView.depth > 1
-
-                iconSource: "qrc:/res/arrow_left.svg"
-
-                onClicked: goBack()
-
-                Keys.onDownPressed: {
-                    stackView.currentItem.forceActiveFocus(Qt.TabFocus)
-                }
-            }
-
-            // This label will appear when the window gets too small and
-            // we need to ensure the toolbar controls don't collide
             Label {
-                id: titleRowLabel
-                font.pointSize: titleLabel.font.pointSize
-                elide: Label.ElideRight
-                horizontalAlignment: Qt.AlignHCenter
-                verticalAlignment: Qt.AlignVCenter
                 Layout.fillWidth: true
-
-                // We need this label to always be visible so it can occupy
-                // the remaining space in the RowLayout. To "hide" it, we
-                // just set the text to empty string.
-                text: !titleLabel.visible ? stackView.currentItem.objectName : ""
+                text: inHosts ? qsTr("Hosts") : inLibrary ? qsTr("Library") : page ? page.objectName : ""
+                elide: Text.ElideRight
+                font.pixelSize: 20
+                font.weight: Font.DemiBold
             }
 
-            Label {
-                id: versionLabel
-                visible: qmltypeof(stackView.currentItem, "SettingsView")
-                text: qsTr("Version %1").arg(SystemProperties.versionString)
-                font.pointSize: 12
-                horizontalAlignment: Qt.AlignRight
-                verticalAlignment: Qt.AlignVCenter
-            }
-
-            NavigableToolButton {
-                id: discordButton
-                visible: false // Temporarily disabled for Artemis
-
-                iconSource: "qrc:/res/discord.svg"
-
-                ToolTip.delay: 1000
-                ToolTip.timeout: 3000
-                ToolTip.visible: hovered
-                ToolTip.text: qsTr("Join our community on Discord")
-
-                // TODO need to make sure browser is brought to foreground.
-                onClicked: Qt.openUrlExternally("https://moonlight-stream.org/discord");
-
-                Keys.onDownPressed: {
-                    stackView.currentItem.forceActiveFocus(Qt.TabFocus)
-                }
-            }
-
-            NavigableToolButton {
-                id: addPcButton
-                visible: qmltypeof(stackView.currentItem, "PcView")
-
-                iconSource:  "qrc:/res/ic_add_to_queue_white_48px.svg"
-
-                ToolTip.delay: 1000
-                ToolTip.timeout: 3000
-                ToolTip.visible: hovered
-                ToolTip.text: qsTr("Add PC manually") + (newPcShortcut.nativeText ? (" ("+newPcShortcut.nativeText+")") : "")
-
-                Shortcut {
-                    id: newPcShortcut
-                    sequence: StandardKey.New
-                    onActivated: addPcButton.clicked()
-                }
-
+            AndromedaButton {
+                visible: inLibrary && page && qmltypeof(page, "AppView")
+                text: visible ? page.objectName + "  ▾" : ""
+                Accessible.name: qsTr("Switch library host")
                 onClicked: {
-                    addPcDialog.open()
-                }
-
-                Keys.onDownPressed: {
-                    stackView.currentItem.forceActiveFocus(Qt.TabFocus)
+                    stackView.pop(null, StackView.Immediate)
+                    stackView.push("qrc:/gui/PcView.qml", { libraryPicker: true })
                 }
             }
 
-            NavigableToolButton {
-                property string browserUrl: ""
+            TextField {
+                id: pageSearch
+                Layout.preferredWidth: window.width >= 850 ? 212 : 130
+                visible: inHosts || inLibrary
+                placeholderText: qsTr("Search")
+                Accessible.name: placeholderText
+                font.pixelSize: 13
+                leftPadding: 14
+                rightPadding: 14
+                selectByMouse: true
+                background: Rectangle {
+                    implicitHeight: 34
+                    radius: 17
+                    color: "#1b1d20"
+                    border.color: pageSearch.activeFocus ? "#398df0" : "#2d3035"
+                }
+                onTextEdited: if (visible && page) page.searchQuery = text
 
-                id: updateButton
-
-                iconSource: "qrc:/res/update.svg"
-
-                ToolTip.delay: 1000
-                ToolTip.timeout: 3000
-                ToolTip.visible: hovered || visible
-
-                // Invisible until we get a callback notifying us that
-                // an update is available
-                visible: false
-
-                onClicked: {
-                    if (SystemProperties.hasBrowser) {
-                        Qt.openUrlExternally(browserUrl);
+                Connections {
+                    target: window
+                    function onPageChanged() {
+                        pageSearch.text = inHosts || inLibrary ? page.searchQuery : ""
                     }
                 }
+            }
 
-                function updateAvailable(version, url)
-                {
-                    ToolTip.text = qsTr("Update available for Artemis: Version %1").arg(version)
-                    updateButton.browserUrl = url
-                    updateButton.visible = true
-                }
+            AndromedaButton {
+                visible: inHosts || (inLibrary && qmltypeof(page, "PcView"))
+                primary: true
+                text: qsTr("+ Add PC")
+                onClicked: addPcDialog.open()
+            }
 
+            Label {
+                visible: inSettings
+                color: "#a1a5ae"
+                text: qsTr("Version %1").arg(SystemProperties.versionString)
+            }
+
+            AndromedaButton {
+                id: updateButton
+                property string browserUrl
+                visible: browserUrl.length > 0 && SystemProperties.hasBrowser
+                icon.source: "qrc:/res/update.svg"
+                Accessible.name: qsTr("Update available")
+                ToolTip.text: Accessible.name
+                onClicked: Qt.openUrlExternally(browserUrl)
                 Component.onCompleted: {
-                    AutoUpdateChecker.onUpdateAvailable.connect(updateAvailable)
+                    AutoUpdateChecker.onUpdateAvailable.connect(function(version, url) {
+                        updateButton.browserUrl = url
+                    })
                     AutoUpdateChecker.start()
                 }
-
-                Keys.onDownPressed: {
-                    stackView.currentItem.forceActiveFocus(Qt.TabFocus)
-                }
             }
 
-            NavigableToolButton {
-                id: helpButton
-                visible: SystemProperties.hasBrowser
-
-                iconSource: "qrc:/res/question_mark.svg"
-
-                ToolTip.delay: 1000
-                ToolTip.timeout: 3000
-                ToolTip.visible: hovered
-                ToolTip.text: qsTr("Help") + (helpShortcut.nativeText ? (" ("+helpShortcut.nativeText+")") : "")
-
-                Shortcut {
-                    id: helpShortcut
-                    sequence: StandardKey.HelpContents
-                    onActivated: helpButton.clicked()
-                }
-
-                // TODO need to make sure browser is brought to foreground.
-                onClicked: Qt.openUrlExternally("https://github.com/wjbeckett/artemis/wiki/Setup-Guide");
-
-                Keys.onDownPressed: {
-                    stackView.currentItem.forceActiveFocus(Qt.TabFocus)
-                }
+            AndromedaButton {
+                visible: stackView.depth > 1
+                icon.source: "qrc:/res/arrow_left.svg"
+                Accessible.name: qsTr("Back")
+                ToolTip.text: Accessible.name
+                onClicked: goBack()
             }
+        }
+    }
 
-            NavigableToolButton {
-                // TODO: Implement gamepad mapping then unhide this button
-                visible: false
+    footer: Rectangle {
+        visible: isDesktopShell
+        height: visible ? 30 : 0
+        color: "#17181a"
 
-                ToolTip.delay: 1000
-                ToolTip.timeout: 3000
-                ToolTip.visible: hovered
-                ToolTip.text: qsTr("Gamepad Mapper")
+        Rectangle { width: parent.width; height: 1; color: "#2d3035" }
 
-                iconSource: "qrc:/res/ic_videogame_asset_white_48px.svg"
-
-                onClicked: navigateTo("qrc:/gui/GamepadMapper.qml", "GamepadMapper")
-
-                Keys.onDownPressed: {
-                    stackView.currentItem.forceActiveFocus(Qt.TabFocus)
-                }
-            }
-
-            NavigableToolButton {
-                id: settingsButton
-
-                iconSource:  "qrc:/res/settings.svg"
-
-                onClicked: navigateTo("qrc:/gui/SettingsView.qml", "SettingsView")
-
-                Keys.onDownPressed: {
-                    stackView.currentItem.forceActiveFocus(Qt.TabFocus)
-                }
-
-                Shortcut {
-                    id: settingsShortcut
-                    sequence: StandardKey.Preferences
-                    onActivated: settingsButton.clicked()
-                }
-
-                ToolTip.delay: 1000
-                ToolTip.timeout: 3000
-                ToolTip.visible: hovered
-                ToolTip.text: qsTr("Settings") + (settingsShortcut.nativeText ? (" ("+settingsShortcut.nativeText+")") : "")
-            }
+        Label {
+            anchors.left: parent.left
+            anchors.leftMargin: 86
+            anchors.verticalCenter: parent.verticalCenter
+            color: "#a1a5ae"
+            font.pixelSize: 11
+            text: inLibrary && qmltypeof(page, "AppView") ? page.objectName : qsTr("Artemis")
         }
     }
 

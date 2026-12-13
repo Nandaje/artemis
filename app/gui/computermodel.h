@@ -7,6 +7,7 @@ class ComputerModel : public QAbstractListModel
 {
     Q_OBJECT
 
+public:
     enum Roles
     {
         NameRole = Qt::UserRole,
@@ -19,8 +20,8 @@ class ComputerModel : public QAbstractListModel
         DetailsRole,
         ApolloVersionRole
     };
+    Q_ENUM(Roles)
 
-public:
     explicit ComputerModel(QObject* object = nullptr);
 
     // Must be called before any QAbstractListModel functions

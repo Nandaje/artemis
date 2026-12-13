@@ -1,12 +1,14 @@
-import QtQuick 2.9
+import QtQuick 2.15
 import QtQuick.Controls 2.2
 import QtQuick.Controls.Material 2.2
 
 import AppModel 1.0
+import LibrarySearchModel 1.0
 import ComputerManager 1.0
 import SdlGamepadKeyNavigation 1.0
 
 CenteredGridView {
+    property string searchQuery
     property int computerIndex
     property AppModel appModel : createModel()
     property bool activated
@@ -16,9 +18,22 @@ CenteredGridView {
     id: appGrid
     focus: true
     activeFocusOnTab: true
-    topMargin: 20
-    bottomMargin: 5
-    cellWidth: 230; cellHeight: 297;
+    clip: true
+    minMargin: 26
+    horizontalMargin: minMargin
+    topMargin: 22
+    bottomMargin: 18
+    cellWidth: availableWidth / Math.max(1, Math.min(5, Math.floor(availableWidth / 175)))
+    cellHeight: cellWidth + 32
+
+    header: Label {
+        width: appGrid.availableWidth
+        height: 42
+        text: qsTr("All apps (%1)").arg(appGrid.count)
+        color: "#a1a5ae"
+        font.pixelSize: 14
+        verticalAlignment: Text.AlignVCenter
+    }
 
     function computerLost()
     {
@@ -44,7 +59,7 @@ CenteredGridView {
 
         if (!showGames && !showHiddenGames) {
             // Check if there's a direct launch app
-            var directLaunchAppIndex = model.getDirectLaunchAppIndex();
+            var directLaunchAppIndex = appSearch.visibleRow(appModel.getDirectLaunchAppIndex())
             if (directLaunchAppIndex >= 0) {
                 // Start the direct launch app if nothing else is running
                 currentIndex = directLaunchAppIndex
@@ -63,78 +78,109 @@ CenteredGridView {
 
     function createModel()
     {
-        var model = Qt.createQmlObject('import AppModel 1.0; AppModel {}', parent, '')
+        var model = Qt.createQmlObject('import AppModel 1.0
+import LibrarySearchModel 1.0; AppModel {}', parent, '')
         model.initialize(ComputerManager, computerIndex, showHiddenGames)
         return model
     }
 
-    model: appModel
+    model: LibrarySearchModel {
+        id: appSearch
+        sourceModel: appGrid.appModel
+        query: appGrid.searchQuery
+    }
 
     delegate: NavigableItemDelegate {
-        width: 220; height: 287;
+        id: libraryCard
+        width: appGrid.cellWidth - 16
+        height: appGrid.cellHeight - 12
         grid: appGrid
+        hoverEnabled: true
+        Accessible.name: model.name
+
+        function appRow() { return appSearch.sourceRow(index) }
 
         property alias appContextMenu: appContextMenuLoader.item
-        property alias appNameText: appNameTextLoader.item
 
-        // Dim the app if it's hidden
         opacity: model.hidden ? 0.4 : 1.0
+        background: Item {}
 
-        Image {
-            property bool isPlaceholder: false
-
-            id: appIcon
-            anchors.horizontalCenter: parent.horizontalCenter
-            y: 10
-            source: model.boxart
-
-            onSourceSizeChanged: {
-                // Nearly all of Nvidia's official box art does not match the dimensions of placeholder
-                // images, however the one known exception is Overcooked. Therefore, we only execute
-                // the image size checks if this is not an app collector game. We know the officially
-                // supported games all have box art, so this check is not required.
-                if (!model.isAppCollectorGame &&
-                    ((sourceSize.width == 130 && sourceSize.height == 180) || // GFE 2.0 placeholder image
-                     (sourceSize.width == 628 && sourceSize.height == 888) || // GFE 3.0 placeholder image
-                     (sourceSize.width == 200 && sourceSize.height == 266)))  // Our no_app_image.png
-                {
-                    isPlaceholder = true
-                }
-                else
-                {
-                    isPlaceholder = false
-                }
-
-                width = 200
-                height = 267
+        Rectangle {
+            id: artwork
+            width: parent.width
+            height: width
+            radius: 10
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0; color: ["#f78a36", "#2c7ddd", "#cf3a80", "#5d43cc", "#1b9da3"][index % 5] }
+                GradientStop { position: 1; color: ["#d94076", "#1aadae", "#703dd6", "#3077e2", "#5052c5"][index % 5] }
             }
 
-            // Display a tooltip with the full name if it's truncated
-            ToolTip.text: model.name
-            ToolTip.delay: 1000
-            ToolTip.timeout: 5000
-            ToolTip.visible: (parent.hovered || parent.highlighted) && (!appNameText || appNameText.truncated)
+            Label {
+                anchors.centerIn: parent
+                visible: appIcon.isPlaceholder
+                text: model.name.slice(0, 1).toUpperCase()
+                color: "#63ffffff"
+                font.pixelSize: artwork.width * 0.45
+                font.weight: Font.Bold
+            }
+
+            Image {
+                id: appIcon
+                property bool isPlaceholder: status !== Image.Ready ||
+                                             (!model.isAppCollectorGame &&
+                                              ((sourceSize.width === 130 && sourceSize.height === 180) ||
+                                               (sourceSize.width === 628 && sourceSize.height === 888) ||
+                                               (sourceSize.width === 200 && sourceSize.height === 266)))
+                anchors.fill: parent
+                anchors.margins: 7
+                source: model.boxart
+                fillMode: Image.PreserveAspectFit
+                visible: !isPlaceholder
+            }
+
+            Rectangle {
+                anchors.fill: parent
+                radius: parent.radius
+                color: "transparent"
+                border.width: 2
+                border.color: libraryCard.highlighted || libraryCard.hovered ? "#f0f4ff" : "transparent"
+            }
+        }
+
+        Label {
+            id: appNameText
+            anchors.top: artwork.bottom
+            anchors.topMargin: 8
+            width: parent.width
+            text: model.name
+            font.pixelSize: 14
+            font.weight: Font.DemiBold
+            elide: Text.ElideRight
+            ToolTip.text: text
+            ToolTip.delay: 700
+            ToolTip.visible: truncated && libraryCard.hovered
         }
 
         Loader {
             active: model.running
             asynchronous: true
-            anchors.fill: appIcon
+            anchors.fill: artwork
 
             sourceComponent: Item {
                 RoundButton {
-                    anchors.horizontalCenterOffset: appIcon.isPlaceholder ? -47 : 0
-                    anchors.verticalCenterOffset: appIcon.isPlaceholder ? -75 : -60
+                    anchors.horizontalCenterOffset: -32
+
                     anchors.centerIn: parent
-                    implicitWidth: 85
-                    implicitHeight: 85
+                    implicitWidth: 52
+                    implicitHeight: 52
 
                     Image {
                         source: "qrc:/res/play_arrow_FILL1_wght700_GRAD200_opsz48.svg"
                         anchors.centerIn: parent
                         sourceSize {
-                            width: 75
-                            height: 75
+                            width: 38
+                            height: 38
                         }
                     }
 
@@ -151,18 +197,18 @@ CenteredGridView {
                 }
 
                 RoundButton {
-                    anchors.horizontalCenterOffset: appIcon.isPlaceholder ? 47 : 0
-                    anchors.verticalCenterOffset: appIcon.isPlaceholder ? -75 : 60
+                    anchors.horizontalCenterOffset: 32
+
                     anchors.centerIn: parent
-                    implicitWidth: 85
-                    implicitHeight: 85
+                    implicitWidth: 52
+                    implicitHeight: 52
 
                     Image {
                         source: "qrc:/res/stop_FILL1_wght700_GRAD200_opsz48.svg"
                         anchors.centerIn: parent
                         sourceSize {
-                            width: 75
-                            height: 75
+                            width: 38
+                            height: 38
                         }
                     }
 
@@ -180,33 +226,6 @@ CenteredGridView {
             }
         }
 
-        Loader {
-            id: appNameTextLoader
-            active: appIcon.isPlaceholder
-
-            // This loader is not asynchronous to avoid noticeable differences
-            // in the time in which the text loads for each game.
-
-            width: appIcon.width
-            height: model.running ? 175 : appIcon.height
-
-            anchors.left: appIcon.left
-            anchors.right: appIcon.right
-            anchors.bottom: appIcon.bottom
-
-            sourceComponent: Label {
-                id: appNameText
-                text: model.name
-                font.pointSize: 22
-                leftPadding: 20
-                rightPadding: 20
-                verticalAlignment: Text.AlignVCenter
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.Wrap
-                elide: Text.ElideRight
-            }
-        }
-
         function launchOrResumeSelectedApp(quitExistingApp)
         {
             var runningId = appModel.getRunningAppId()
@@ -215,7 +234,7 @@ CenteredGridView {
                     quitAppDialog.appName = appModel.getRunningAppName()
                     quitAppDialog.segueToStream = true
                     quitAppDialog.nextAppName = model.name
-                    quitAppDialog.nextAppIndex = index
+                    quitAppDialog.nextAppIndex = libraryCard.appRow()
                     quitAppDialog.open()
                 }
 
@@ -225,7 +244,7 @@ CenteredGridView {
             var component = Qt.createComponent("StreamSegue.qml")
             var segue = component.createObject(stackView, {
                                                    "appName": model.name,
-                                                   "session": appModel.createSessionForApp(index),
+                                                   "session": appModel.createSessionForApp(libraryCard.appRow()),
                                                    "isResume": runningId === model.appid
                                                })
             stackView.push(segue)
@@ -314,7 +333,7 @@ CenteredGridView {
                     checkable: true
                     checked: model.directLaunch
                     text: qsTr("Direct Launch")
-                    onTriggered: appModel.setAppDirectLaunch(model.index, !model.directLaunch)
+                    onTriggered: appModel.setAppDirectLaunch(libraryCard.appRow(), !model.directLaunch)
                     enabled: !model.hidden
 
                     ToolTip.text: qsTr("Launch this app immediately when the host is selected, bypassing the app selection grid.")
@@ -327,7 +346,7 @@ CenteredGridView {
                     checkable: true
                     checked: model.hidden
                     text: qsTr("Hide Game")
-                    onTriggered: appModel.setAppHidden(model.index, !model.hidden)
+                    onTriggered: appModel.setAppHidden(libraryCard.appRow(), !model.hidden)
                     enabled: model.hidden || (!model.running && !model.directLaunch)
 
                     ToolTip.text: qsTr("Hide this game from the app grid. To access hidden games, right-click on the host and choose %1.").arg(qsTr("View All Apps"))
@@ -339,17 +358,16 @@ CenteredGridView {
         }
     }
 
-    Row {
+    Label {
         anchors.centerIn: parent
-        spacing: 5
+        width: Math.max(0, parent.width - 52)
         visible: appGrid.count === 0
-
-        Label {
-            text: qsTr("This computer doesn't seem to have any applications or some applications are hidden")
-            font.pointSize: 20
-            verticalAlignment: Text.AlignVCenter
-            wrapMode: Text.Wrap
-        }
+        text: appGrid.searchQuery.trim() ? qsTr("No matching apps") :
+                                          qsTr("This PC has no visible apps")
+        color: "#a1a5ae"
+        font.pixelSize: 16
+        horizontalAlignment: Text.AlignHCenter
+        wrapMode: Text.Wrap
     }
 
     NavigableMessageDialog {
