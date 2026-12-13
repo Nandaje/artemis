@@ -16,6 +16,15 @@ Flickable {
 
     signal languageChanged()
 
+    readonly property int maximumBitrate: StreamingPreferences.unlockBitrate ? 500000 : 150000
+    function defaultBitrate() {
+        return Math.min(maximumBitrate,
+                        StreamingPreferences.getDefaultBitrate(StreamingPreferences.width,
+                                                               StreamingPreferences.height,
+                                                               StreamingPreferences.fps,
+                                                               StreamingPreferences.enableYUV444))
+    }
+
     boundsBehavior: Flickable.OvershootBounds
 
     contentWidth: settingsColumn1.width > settingsColumn2.width ? settingsColumn1.width : settingsColumn2.width
@@ -284,11 +293,7 @@ Flickable {
                                 StreamingPreferences.height = selectedHeight
 
                                 if (StreamingPreferences.autoAdjustBitrate) {
-                                    StreamingPreferences.bitrateKbps = StreamingPreferences.getDefaultBitrate(StreamingPreferences.width,
-                                                                                                              StreamingPreferences.height,
-                                                                                                              StreamingPreferences.fps,
-                                                                                                              StreamingPreferences.enableYUV444);
-                                    slider.value = StreamingPreferences.bitrateKbps
+                                    StreamingPreferences.bitrateKbps = settingsPage.defaultBitrate();
                                 }
                             }
 
@@ -452,11 +457,7 @@ Flickable {
                                 StreamingPreferences.fps = selectedFps
 
                                 if (StreamingPreferences.autoAdjustBitrate) {
-                                    StreamingPreferences.bitrateKbps = StreamingPreferences.getDefaultBitrate(StreamingPreferences.width,
-                                                                                                              StreamingPreferences.height,
-                                                                                                              StreamingPreferences.fps,
-                                                                                                              StreamingPreferences.enableYUV444);
-                                    slider.value = StreamingPreferences.bitrateKbps
+                                    StreamingPreferences.bitrateKbps = settingsPage.defaultBitrate();
                                 }
                             }
 
@@ -733,8 +734,7 @@ Flickable {
 
                 Label {
                     width: parent.width
-                    id: bitrateTitle
-                    text: qsTr("Video bitrate:")
+                    text: qsTr("Video bitrate: %1 Mbps").arg(StreamingPreferences.bitrateKbps / 1000)
                     font.pointSize: 12
                     wrapMode: Text.Wrap
                 }
@@ -758,36 +758,64 @@ Flickable {
 
                         stepSize: 500
                         from : 500
-                        to: StreamingPreferences.unlockBitrate ? 500000 : 150000
+                        to: settingsPage.maximumBitrate
 
                         snapMode: "SnapOnRelease"
                         width: Math.min(bitrateDesc.implicitWidth, parent.width - (resetBitrateButton.visible ? resetBitrateButton.width + parent.spacing : 0))
 
-                        onValueChanged: {
-                            bitrateTitle.text = qsTr("Video bitrate: %1 Mbps").arg(value / 1000.0)
-                            StreamingPreferences.bitrateKbps = value
-                        }
-
                         onMoved: {
+                            StreamingPreferences.bitrateKbps = Math.round(value)
                             StreamingPreferences.autoAdjustBitrate = false
-                        }
-
-                        Component.onCompleted: {
-                            // Refresh the text after translations change
-                            languageChanged.connect(valueChanged)
                         }
                     }
 
                     Button {
                         id: resetBitrateButton
-                        text: qsTr("Use Default (%1 Mbps)").arg(StreamingPreferences.getDefaultBitrate(StreamingPreferences.width, StreamingPreferences.height, StreamingPreferences.fps, StreamingPreferences.enableYUV444) / 1000.0)
-                        visible: StreamingPreferences.bitrateKbps !== StreamingPreferences.getDefaultBitrate(StreamingPreferences.width, StreamingPreferences.height, StreamingPreferences.fps, StreamingPreferences.enableYUV444)
+                        text: qsTr("Use Default (%1 Mbps)").arg(settingsPage.defaultBitrate() / 1000.0)
+                        visible: !StreamingPreferences.autoAdjustBitrate ||
+                                 StreamingPreferences.bitrateKbps !== settingsPage.defaultBitrate()
                         onClicked: {
-                            var defaultBitrate = StreamingPreferences.getDefaultBitrate(StreamingPreferences.width, StreamingPreferences.height, StreamingPreferences.fps, StreamingPreferences.enableYUV444)
-                            StreamingPreferences.bitrateKbps = defaultBitrate
+                            StreamingPreferences.bitrateKbps = settingsPage.defaultBitrate()
                             StreamingPreferences.autoAdjustBitrate = true
-                            slider.value = defaultBitrate
                         }
+                    }
+                }
+
+                Row {
+                    spacing: 5
+
+                    SpinBox {
+                        id: exactBitrate
+                        from: slider.from
+                        to: slider.to
+                        stepSize: slider.stepSize
+                        editable: true
+                        value: StreamingPreferences.bitrateKbps
+                        Accessible.name: qsTr("Video bitrate (Mbps)")
+
+                        validator: DoubleValidator {
+                            bottom: exactBitrate.from / 1000
+                            top: exactBitrate.to / 1000
+                            decimals: 3
+                            notation: DoubleValidator.StandardNotation
+                            locale: exactBitrate.locale.name
+                        }
+
+                        textFromValue: function(value, locale) {
+                            return (value / 1000).toLocaleString(locale, "f", 3)
+                        }
+                        valueFromText: function(text, locale) {
+                            return Math.round(Number.fromLocaleString(locale, text) * 1000)
+                        }
+                        onValueModified: {
+                            StreamingPreferences.bitrateKbps = value
+                            StreamingPreferences.autoAdjustBitrate = false
+                        }
+                    }
+
+                    Label {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: qsTr("Mbps")
                     }
                 }
 
@@ -1871,11 +1899,7 @@ Flickable {
                         if (StreamingPreferences.enableYUV444 != checked) {
                             StreamingPreferences.enableYUV444 = checked
                             if (StreamingPreferences.autoAdjustBitrate) {
-                                StreamingPreferences.bitrateKbps = StreamingPreferences.getDefaultBitrate(StreamingPreferences.width,
-                                                                                                          StreamingPreferences.height,
-                                                                                                          StreamingPreferences.fps,
-                                                                                                          StreamingPreferences.enableYUV444);
-                                slider.value = StreamingPreferences.bitrateKbps
+                                StreamingPreferences.bitrateKbps = settingsPage.defaultBitrate();
                             }
                         }
                     }
@@ -1898,8 +1922,7 @@ Flickable {
                     checked: StreamingPreferences.unlockBitrate
                     onCheckedChanged: {
                         StreamingPreferences.unlockBitrate = checked
-                        StreamingPreferences.bitrateKbps = Math.min(StreamingPreferences.bitrateKbps, slider.to)
-                        slider.value = StreamingPreferences.bitrateKbps
+                        StreamingPreferences.bitrateKbps = Math.min(StreamingPreferences.bitrateKbps, settingsPage.maximumBitrate)
                     }
 
                     ToolTip.delay: 1000
